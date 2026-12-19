@@ -65,3 +65,7 @@ Run assignment returns the assigned count and the requests left unassigned:
 - There is no edit or delete, because the brief did not ask for it.
 
 **One improvement with more time.** Add tests for the API routes using a temporary database file, so persistence and error responses are tested too. Right now the tests only cover the assignment function and validation.
+
+
+# Time spent and what is left
+- Time spent: about 6 hours. Extra time went on fixing the better-sqlite3 install crash on Windows and switching to the SQLite built into Node.
