@@ -4,8 +4,6 @@ A small app to add operations requests and assign them to agents. Built with Nex
 
 ## Setup
 
-You need Node 22.13 or higher (it uses the SQLite built into Node).
-
 ```
 npm install
 npm run dev
@@ -20,10 +18,6 @@ The database file is created on first run at `data/queue.db` and the seed data i
 ```
 npm test
 ```
-
-## Screenshot
-
-![Queue screenshot](docs/screenshot.png)
 
 ## API routes
 
@@ -71,8 +65,3 @@ Run assignment returns the assigned count and the requests left unassigned:
 - There is no edit or delete, because the brief did not ask for it.
 
 **One improvement with more time.** Add tests for the API routes using a temporary database file, so persistence and error responses are tested too. Right now the tests only cover the assignment function and validation.
-
-## Time spent and what is left
-
-- Time spent: CHANGE THIS (for example, about 5 hours)
-- Incomplete: CHANGE THIS (write "Nothing" if everything is done)
