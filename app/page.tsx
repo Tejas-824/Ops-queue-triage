@@ -67,7 +67,8 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    load();
+    const timer = setTimeout(load, 0);
+    return () => clearTimeout(timer);
   }, [load]);
 
   useEffect(() => {
