@@ -1,8 +1,11 @@
-import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 import { runAssignment } from "./assign";
 import { Agent, NewRequest, OpsRequest, Reason, Skill } from "./types";
+
+// loaded this way so Next.js doesn't try to bundle it
+const { DatabaseSync } = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+type Db = InstanceType<typeof DatabaseSync>;
 
 type AgentRow = {
   id: string;
@@ -23,17 +26,17 @@ type RequestRow = {
   unassigned_reason: Reason | null;
 };
 
-let db: Database.Database | undefined;
+let db: Db | undefined;
 
-function getDb() {
+function getDb(): Db {
   if (db) return db;
 
   const file = process.env.DB_PATH ?? path.join(process.cwd(), "data", "queue.db");
   fs.mkdirSync(path.dirname(file), { recursive: true });
 
-  const conn = new Database(file);
-  conn.pragma("journal_mode = WAL");
-  conn.pragma("foreign_keys = ON");
+  const conn = new DatabaseSync(file);
+  conn.exec("PRAGMA journal_mode = WAL");
+  conn.exec("PRAGMA foreign_keys = ON");
 
   conn.exec(`
     CREATE TABLE IF NOT EXISTS agents (
@@ -59,9 +62,22 @@ function getDb() {
   return conn;
 }
 
-function loadSeedIfEmpty(conn: Database.Database) {
-  const { n } = conn.prepare("SELECT COUNT(*) AS n FROM agents").get() as { n: number };
-  if (n > 0) return;
+// runs the work inside one transaction, undoes it if anything throws
+function inTransaction<T>(conn: Db, work: () => T): T {
+  conn.exec("BEGIN IMMEDIATE");
+  try {
+    const result = work();
+    conn.exec("COMMIT");
+    return result;
+  } catch (err) {
+    conn.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+function loadSeedIfEmpty(conn: Db) {
+  const row = conn.prepare("SELECT COUNT(*) AS n FROM agents").get() as unknown as { n: number };
+  if (row.n > 0) return;
 
   const seedPath = path.join(process.cwd(), "data", "seed.json");
   const seed = JSON.parse(fs.readFileSync(seedPath, "utf8"));
@@ -74,14 +90,14 @@ function loadSeedIfEmpty(conn: Database.Database) {
      VALUES (?, ?, ?, ?, ?, ?)`
   );
 
-  conn.transaction(() => {
+  inTransaction(conn, () => {
     for (const a of seed.agents) {
       addAgent.run(a.id, a.name, JSON.stringify(a.skills), a.capacityPoints);
     }
     for (const r of seed.requests) {
       addRequest.run(r.id, r.title, r.priority, r.createdAt, r.skill, r.effortPoints);
     }
-  })();
+  });
 }
 
 function toRequest(row: RequestRow): OpsRequest {
@@ -107,7 +123,7 @@ export function listAgents() {
        GROUP BY a.id
        ORDER BY a.id`
     )
-    .all() as AgentRow[];
+    .all() as unknown as AgentRow[];
 
   return rows.map((row) => ({
     id: row.id,
@@ -122,18 +138,18 @@ export function listAgents() {
 export function listRequests(): OpsRequest[] {
   const rows = getDb()
     .prepare("SELECT * FROM requests ORDER BY priority, created_at, id")
-    .all() as RequestRow[];
+    .all() as unknown as RequestRow[];
   return rows.map(toRequest);
 }
 
 export function createRequest(input: NewRequest): OpsRequest {
   const conn = getDb();
 
-  return conn.transaction(() => {
-    const { n } = conn
+  return inTransaction(conn, () => {
+    const last = conn
       .prepare("SELECT MAX(CAST(SUBSTR(id, 2) AS INTEGER)) AS n FROM requests")
-      .get() as { n: number | null };
-    const id = "R" + ((n ?? 100) + 1);
+      .get() as unknown as { n: number | null };
+    const id = "R" + ((last.n ?? 100) + 1);
     const createdAt = new Date().toISOString();
 
     conn
@@ -143,15 +159,15 @@ export function createRequest(input: NewRequest): OpsRequest {
       )
       .run(id, input.title, input.priority, createdAt, input.skill, input.effortPoints);
 
-    const row = conn.prepare("SELECT * FROM requests WHERE id = ?").get(id) as RequestRow;
+    const row = conn.prepare("SELECT * FROM requests WHERE id = ?").get(id) as unknown as RequestRow;
     return toRequest(row);
-  })();
+  });
 }
 
 export function runAndSaveAssignment() {
   const conn = getDb();
 
-  return conn.transaction(() => {
+  return inTransaction(conn, () => {
     const agents: Agent[] = listAgents().map((a) => ({
       id: a.id,
       name: a.name,
@@ -176,5 +192,5 @@ export function runAndSaveAssignment() {
         .filter((d) => !d.agentId)
         .map((d) => ({ id: d.requestId, reason: d.reason })),
     };
-  })();
+  });
 }
