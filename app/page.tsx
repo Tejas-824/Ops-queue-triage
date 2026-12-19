@@ -20,6 +20,7 @@ type Summary = {
 };
 
 type Notice = { kind: "success" | "error"; text: string };
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const reasonText: Record<string, string> = {
   no_matching_skill: "No agent has this skill",
@@ -69,23 +70,31 @@ export default function Home() {
     load();
   }, [load]);
 
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   async function addRequest(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
     setFormErrors([]);
-    setNotice(null);
 
     try {
-      const res = await fetch("/api/requests", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title,
-          priority: Number(priority),
-          skill,
-          effortPoints: Number(effort),
+      const [res] = await Promise.all([
+        fetch("/api/requests", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            priority: Number(priority),
+            skill,
+            effortPoints: Number(effort),
+          }),
         }),
-      });
+        wait(500),
+      ]);
       const data = await res.json();
 
       if (!res.ok) {
@@ -111,7 +120,10 @@ export default function Home() {
     setNotice(null);
 
     try {
-      const res = await fetch("/api/assign", { method: "POST" });
+      const [res] = await Promise.all([
+        fetch("/api/assign", { method: "POST" }),
+        wait(600),
+      ]);
       if (!res.ok) throw new Error("failed");
       const data: Summary = await res.json();
       setSummary(data);
@@ -149,7 +161,11 @@ export default function Home() {
       </header>
 
       {notice && (
-        <p className={notice.kind === "success" ? styles.success : styles.error}>
+        <p
+          className={`${styles.toast} ${
+            notice.kind === "success" ? styles.success : styles.error
+          }`}
+        >
           {notice.text}
         </p>
       )}
